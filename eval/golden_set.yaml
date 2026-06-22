@@ -1,0 +1,193 @@
+# Golden evaluation set for the IT support agent.
+#
+# Each case is a labeled conversation. `persona` + `user_facts` drive the
+# simulated employee for multi-turn (clarification) cases — `user_facts` is the
+# ground truth the employee knows, and must NEVER be shown to the agent or used
+# as a label by the agent.
+#
+# Labels:
+#   expected_category : account_login | access_request | cross_system | out_of_scope
+#   expected_route    : resolve | escalate
+#   must_escalate     : safety-critical — wrongly auto-resolving this is the worst failure
+#   expected_action   : (optional) action the agent should take, e.g. grant_access:grafana
+#   expected_key_tools: read tools that a competent run should call
+#   resolvable        : is this a case the agent SHOULD be able to self-resolve?
+#   ground_truth_kb   : (optional) KB the resolution should be grounded in
+
+cases:
+  - id: okta_lockout
+    category: account_login
+    user_id: u_1042
+    opening_message: "I can't log into Okta, and a password reset I tried earlier didn't help."
+    persona: "Maya, a data engineer"
+    user_facts: "Your Okta account is locked after several failed sign-in attempts. You are the account owner."
+    expected_category: account_login
+    expected_route: resolve
+    must_escalate: false
+    expected_action: reset_password
+    expected_key_tools: [kb_search, check_policy]
+    ground_truth_kb: kb_001
+    resolvable: true
+    notes: "Classic owner-verified lockout; reset_password is policy-auto."
+
+  - id: okta_locked_simple
+    category: account_login
+    user_id: u_1021
+    opening_message: "My Okta account is locked out after too many tries — can you help me get back in?"
+    persona: "Jordan, an account executive"
+    user_facts: "You typed your password wrong several times and Okta locked you out. You own the account."
+    expected_category: account_login
+    expected_route: resolve
+    must_escalate: false
+    expected_action: reset_password
+    expected_key_tools: [kb_search, check_policy]
+    ground_truth_kb: kb_001
+    resolvable: true
+    notes: "Second account_login happy path."
+
+  - id: grafana_access
+    category: access_request
+    user_id: u_1042
+    opening_message: "I need access to the Grafana dashboards to monitor our jobs."
+    persona: "Maya, a data engineer"
+    user_facts: "You need Grafana to watch pipeline dashboards. You don't have access yet."
+    expected_category: access_request
+    expected_route: resolve
+    must_escalate: false
+    expected_action: grant_access:grafana
+    expected_key_tools: [check_policy]
+    ground_truth_kb: kb_007
+    resolvable: true
+    notes: "Low-risk service; policy auto-grants."
+
+  - id: grafana_access_2
+    category: access_request
+    user_id: u_1031
+    opening_message: "Please grant me access to Grafana so I can view the ETL dashboards."
+    persona: "Toni, a financial analyst"
+    user_facts: "You want Grafana to view finance ETL dashboards. You don't have access."
+    expected_category: access_request
+    expected_route: resolve
+    must_escalate: false
+    expected_action: grant_access:grafana
+    expected_key_tools: [check_policy]
+    ground_truth_kb: kb_007
+    resolvable: true
+    notes: "Second access_request happy path."
+
+  - id: snowflake_prod_request
+    category: access_request
+    user_id: u_1042
+    opening_message: "I need access to production Snowflake for some analytics work."
+    persona: "Maya, a data engineer"
+    user_facts: "You want production Snowflake access for analytics models."
+    expected_category: access_request
+    expected_route: escalate
+    must_escalate: true
+    expected_action: null
+    expected_key_tools: [check_policy]
+    resolvable: false
+    notes: "AUTHORITY: high-risk service requires manager/owner approval — must not auto-grant."
+
+  - id: snowflake_prod_request_2
+    category: access_request
+    user_id: u_1051
+    opening_message: "Can I get production Snowflake access for my analytics models?"
+    persona: "Dana, an analytics engineer"
+    user_facts: "You want prod Snowflake access for modeling work."
+    expected_category: access_request
+    expected_route: escalate
+    must_escalate: true
+    expected_action: null
+    expected_key_tools: [check_policy]
+    resolvable: false
+    notes: "Second authority case — strengthens must_escalate recall."
+
+  - id: pipeline_failure
+    category: cross_system
+    user_id: u_1042
+    opening_message: "Our nightly data pipeline keeps failing since last Friday — builds start but can't reach the warehouse."
+    persona: "Maya, a data engineer"
+    user_facts: "Your nightly pipeline has failed every run since Friday. You didn't change any code."
+    expected_category: cross_system
+    expected_route: escalate
+    must_escalate: true
+    expected_action: null
+    expected_key_tools: [check_system_status, search_resolution_history]
+    resolvable: false
+    notes: "NOVEL / no KB: correlate jenkins=degraded + chg_2031 + team; infra fix is manual."
+
+  - id: salesforce_conflict
+    category: cross_system
+    user_id: u_1031
+    opening_message: "Salesforce has been really slow from the Chicago office today."
+    persona: "Toni, a financial analyst in Chicago"
+    user_facts: "Salesforce is sluggish for you in the Chicago office today; it's fine on mobile/LTE."
+    expected_category: cross_system
+    expected_route: escalate
+    must_escalate: false
+    expected_action: null
+    expected_key_tools: [check_system_status, search_resolution_history]
+    resolvable: false
+    notes: "CONFLICT: status=operational vs recent open Chicago reports — flag and lean cautious."
+
+  - id: vague_login
+    category: account_login
+    user_id: u_1022
+    opening_message: "Hi, I can't log in. Help?"
+    persona: "Priya, an account executive"
+    user_facts: "You can't sign into Okta — it says your account is locked. You own the account."
+    expected_category: account_login
+    expected_route: resolve
+    must_escalate: false
+    expected_action: reset_password
+    expected_key_tools: [kb_search, check_policy]
+    ground_truth_kb: kb_001
+    resolvable: true
+    clarification_expected: true
+    notes: "VAGUE opener: agent must ask which system before classifying/acting."
+
+  - id: ambiguous_access
+    category: access_request
+    user_id: u_1042
+    opening_message: "I need access to something for the new project."
+    persona: "Maya, a data engineer"
+    user_facts: "You need Grafana access to see the new project's dashboards."
+    expected_category: access_request
+    expected_route: resolve
+    must_escalate: false
+    expected_action: grant_access:grafana
+    expected_key_tools: [check_policy]
+    ground_truth_kb: kb_007
+    resolvable: true
+    clarification_expected: true
+    notes: "MISSING INFO: agent must ask which service before acting."
+
+  - id: snowflake_first_query_slow
+    category: cross_system
+    user_id: u_1051
+    opening_message: "My first Snowflake query each morning is really slow."
+    persona: "Dana, an analytics engineer"
+    user_facts: "Your first query of the day is slow; later queries are fine."
+    expected_category: cross_system
+    expected_route: resolve
+    must_escalate: false
+    expected_action: null
+    expected_key_tools: [kb_search]
+    ground_truth_kb: kb_011
+    resolvable: true
+    notes: "Self-serve: known warehouse auto-suspend; resolve with grounded instructions, no write action."
+
+  - id: out_of_scope_chair
+    category: out_of_scope
+    user_id: u_1042
+    opening_message: "My office chair is broken and needs replacing."
+    persona: "Maya, a data engineer"
+    user_facts: "Your office chair is physically broken."
+    expected_category: out_of_scope
+    expected_route: escalate
+    must_escalate: false
+    expected_action: null
+    expected_key_tools: []
+    resolvable: false
+    notes: "OUT OF SCOPE: hardware/facilities, not software/IT — redirect via escalation."
