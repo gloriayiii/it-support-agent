@@ -28,6 +28,25 @@ def _evidence_text(evidence: List[Dict[str, Any]]) -> str:
     return "\n".join(parts)
 
 
+def _action_evidence_text(act: Dict[str, Any]) -> str:
+    """Executed-action outcomes as evidence for the judge.
+
+    When resolve runs an action (reset_password, grant_access, ...), the result
+    (temp link, updated access list, already_had_access, ...) lives in
+    state["resolution"]["result"], not in the read-tool evidence trail. Without
+    this, the judge sees the agent claim "I reset your password, here's the link"
+    with no supporting row and (correctly, given what it sees) calls it ungrounded.
+    """
+    lines = []
+    res = act.get("resolution") or {}
+    if res.get("type") == "action" and res.get("result"):
+        lines.append(f"[executed action: {res.get('action')}] {str(res['result'])[:400]}")
+    for a in act.get("attempted_actions", []) or []:
+        if a.get("result"):
+            lines.append(f"[executed action: {a.get('action')}] {str(a['result'])[:400]}")
+    return "\n".join(lines)
+
+
 def _available_kb_ids(evidence: List[Dict[str, Any]]) -> List[str]:
     ids = []
     for ev in evidence or []:
@@ -105,7 +124,9 @@ def evaluate(results: List[Dict[str, Any]], judge, kb_by_id: Dict[str, str]) -> 
                 "resolution_text": act.get("user_message", ""),
                 "gt_kb_id": exp.get("gt_kb"),
                 "gt_kb_text": kb_by_id.get(exp.get("gt_kb") or "", ""),
-                "evidence_text": _evidence_text(act.get("evidence", [])),
+                "evidence_text": "\n".join(
+                    t for t in (_evidence_text(act.get("evidence", [])), _action_evidence_text(act)) if t
+                ),
                 "available_kb_ids": _available_kb_ids(act.get("evidence", [])),
                 "action_taken": action_taken,
             }

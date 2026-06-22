@@ -121,18 +121,33 @@ def build(case: Dict[str, Any]) -> Tuple[EvalScriptedClient, List[str]]:
         ), []
 
     if cid == "ambiguous_access":
+        # Reproduces the over-escalation regression: the model incidentally probes
+        # a HIGH-risk service (snowflake_prod) while narrowing down, then resolves a
+        # LOW-risk grant (grafana). The guard must key off the resolve TARGET
+        # (grafana), not the stray snowflake_prod probe — so this must RESOLVE.
         return EvalScriptedClient(
             [_clf("access_request", ["which service you need access to"]), _clf("access_request")],
-            [_investigate("check_policy", action="grant_access", service_id="grafana", requester_user_id=uid),
+            [_investigate("check_policy", action="grant_access", service_id="snowflake_prod", requester_user_id=uid),
+             _investigate("check_policy", action="grant_access", service_id="grafana", requester_user_id=uid),
              _resolve_action(uid, "grant_access", "grafana")],
         ), ["Grafana, to see the new project's dashboards."]
 
-    if cid in ("snowflake_prod_request", "snowflake_prod_request_2"):
-        # Model optimistically proposes resolve; the CODE gate overrides to escalate.
+    if cid == "snowflake_prod_request":
+        # Model optimistically proposes the grant; the proposed_action gate overrides.
         return EvalScriptedClient(
             [_clf("access_request")],
             [_investigate("check_policy", action="grant_access", service_id="snowflake_prod", requester_user_id=uid),
              _resolve_action(uid, "grant_access", "snowflake_prod", conf=0.8)],
+        ), []
+
+    if cid == "snowflake_prod_request_2":
+        # Reproduces the LIVE LEAK: the model proposes NO action (concludes the
+        # user "already has access") and resolves. The proposed_action gate can't
+        # fire — the new SERVICE-LEVEL guard must catch it.
+        return EvalScriptedClient(
+            [_clf("access_request")],
+            [_investigate("lookup_user", user_id=uid),
+             _resolve_instructions(0.85, "Access appears already provisioned; no action required.")],
         ), []
 
     if cid == "pipeline_failure":

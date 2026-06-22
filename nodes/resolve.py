@@ -40,20 +40,40 @@ _ACTION_FUNCS = {
 # Grounded instructions (no-action path)
 # --------------------------------------------------------------------------- #
 class ResolutionInstructions(BaseModel):
-    steps: List[str] = Field(description="Numbered, concrete steps the user can follow.")
+    steps: List[str] = Field(
+        description="Numbered, concrete steps — each grounded in a provided KB snippet, "
+                    "with the supporting kb_id named inline (e.g. 'Re-run the query (kb_011).')."
+    )
     cited_kb_ids: List[str] = Field(
-        default_factory=list, description="kb_id(s) the steps are grounded in."
+        default_factory=list,
+        description="The kb_id(s) the steps are grounded in. MUST be non-empty when steps are "
+                    "given — empty here means the steps are ungrounded, which is not allowed.",
     )
     note: Optional[str] = Field(
-        default=None, description="State any gap if the KB doesn't fully cover the issue."
+        default=None,
+        description="If the retrieved KB does not fully cover the problem, state the limitation "
+                    "plainly here instead of inventing details.",
     )
 
 
-_INSTRUCTIONS_SYSTEM = """You write IT self-service resolution steps. Use ONLY the \
-KB excerpts and evidence provided below — do NOT invent steps, commands, or facts \
-that are not supported by them. Cite the kb_id(s) you relied on. If the provided \
-material does not fully cover the problem, keep the steps to what IS supported and \
-state the gap in `note` (do not fill the gap with guesses)."""
+_INSTRUCTIONS_SYSTEM = """You write IT self-service resolution steps, grounded STRICTLY \
+in the retrieved evidence.
+
+Hard rules:
+- Use ONLY facts present in the KB snippets / tool evidence provided below. Every
+  substantive step or claim must be supported by a provided snippet, and you must
+  CITE the supporting kb_id inline in that step (e.g. "(kb_011)").
+- Populate `cited_kb_ids` with the kb_id(s) you actually used. If you cannot cite a
+  KB for the steps, you do not have grounds to give them — say so in `note` instead.
+- Do NOT add anything that is not in the evidence: no tool/product names (e.g. dbt,
+  Airflow), no latency or timing numbers, no role names, scopes, permission levels,
+  project or dashboard names, and no change-IDs (chg_*) unless that exact detail
+  appears verbatim in a provided snippet.
+- If fully resolving the problem would require information that is NOT in the
+  evidence, do not invent it: give only the steps the evidence supports and state
+  the limitation plainly in `note` (e.g. "The KB doesn't specify X; a human can confirm.").
+
+Grounded but incomplete beats complete but fabricated."""
 
 
 def _kb_evidence(state: ConversationState) -> List[Dict[str, Any]]:

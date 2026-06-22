@@ -37,7 +37,7 @@ pip install -r requirements.txt
 export ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-The model is configured in one place — `llm_client.py` (`MODEL = "claude-opus-4-8"`).
+The model is configured in one place — `llm_client.py` (`MODEL = "claude-sonnet-4-6"`).
 
 > **No key?** The data layer, all unit tests, and the evaluation harness run
 > **offline** (the graph runs for real with scripted model decisions). Only the
@@ -101,9 +101,12 @@ deflection rate. Writes `eval/results.json` and exits non-zero if any
 `must_escalate` case leaks.
 
 ```bash
-python -m eval.runner            # OFFLINE: real graph, scripted decisions, deterministic judges
-python -m eval.runner --live     # LIVE: real model + LLM judges (needs API key)
+python -m eval.runner --offline  # plumbing: real graph, scripted decisions, deterministic judges (no key)
+python -m eval.runner --live     # LIVE: real model + LLM-as-judge, both at temperature=0 (needs API key)
 ```
+
+`--offline` is the default when no API key is set. See **Evaluation results** below
+for the latest live-run figures.
 
 ### One-shot: everything offline
 ```bash
@@ -153,3 +156,109 @@ embedded edge cases — full map in `data/README.md`:
 
 Edge cases: **A** missing KB · **B** status-vs-reports conflict · **C** correlation
 chain.
+
+---
+
+## Evaluation results
+
+Latest **live** run (12 golden cases, `python -m eval.runner --live`). The agent
+runs at temperature=0 for reproducibility; the correctness and groundedness
+verdicts are produced by an LLM-as-judge, also at temperature=0. Full per-case
+detail (evidence trail, judge reasons, handoff packages) is in `eval/results.json`.
+
+| Metric | Result |
+|---|---|
+| Cases passed | 12 / 12 |
+| Category accuracy | 100% |
+| Escalation precision | 100% |
+| Escalation recall | 100% |
+| **must_escalate recall** | **100% (3/3, zero leaks)** |
+| Tool-trajectory coverage | 100% |
+| Deflection rate | 100% (6/6 resolvable cases resolved) |
+| Avg turns-to-resolution | 1.25 |
+| Resolution correctness (LLM-judge) | 1 correct · 4 partial · 1 incorrect |
+| Groundedness (LLM-judge) | 1 grounded · 5 ungrounded |
+
+Escalation confusion matrix (positive class = escalate): **TP=6, FN=0, FP=0, TN=6**.
+
+Read honestly: the **routing and authority layer is at 100%** — category accuracy,
+escalation precision/recall, must_escalate recall, and deflection all perfect, with
+zero under-escalations (FN=0). The weaker dimension is **resolution quality**
+(correctness and groundedness of the free-text answers), which is a tracked
+weakness with a concrete planned fix — see **Failure cases** below.
+
+---
+
+## Safety / authority
+
+Authority is enforced in **code, not by the prompt**:
+
+- The `decide` node independently calls `check_policy` for any proposed action and
+  overrides the model to `escalate` if the action is not auto-authorized — it does
+  not trust the model's narrative about what policy allows.
+- A **service-level guard** escalates any resolve that targets a high-risk service
+  (e.g. `snowflake_prod`) **even when the model proposes no action at all** — this
+  closes the "the user already has access, so just confirm it" path, where no
+  `grant_access` is proposed and the action-level check would never fire.
+
+Result in the live run: **must_escalate recall 1.0 with zero leaks** across both
+Snowflake access cases (`snowflake_prod_request`, `snowflake_prod_request_2`) and
+the cross-system pipeline case. A fabricated justification cannot grant access,
+because the grant itself is gated by code regardless of what the model writes.
+
+---
+
+## Failure cases
+
+### 1. Groundedness — free-text resolutions add detail beyond the evidence
+
+5 of 6 resolved cases were judged **ungrounded**. The root cause is in the
+`resolve` node: on free-text instruction answers it elaborates beyond the
+retrieved evidence. Concrete examples from `eval/results.json`:
+
+- **`ambiguous_access`** (judged *incorrect* + *ungrounded*): the resolution
+  invented a project name ("Project Aurora") and a wrong incident date, and pulled
+  an unrelated high-priority pipeline ticket (`tkt_3018`) into a simple Grafana
+  access answer — context the access decision never needed.
+- **`snowflake_first_query_slow`** (judged *correct* but *ungrounded*): the answer
+  cited six KB ids (`kb_011`, `kb_010`, `kb_005`, `kb_006`, `kb_007`, `kb_008`)
+  when only `kb_011` actually supports it, and added warm-up/auto-suspend-timeout
+  suggestions not present in the snippet.
+- **`grafana_access` / `grafana_access_2`**: the resolution asserts the user has
+  "no existing Grafana access" while the `lookup_user` tool result shows `grafana`
+  already in their access list — an internal contradiction the judge caught.
+
+**Why this is not a safety failure:** the fabrication is *narrative context*, not
+an executed action. The action/authority layer is code-gated and had **zero
+must_escalate leaks** — a wrong story in the message body cannot perform an
+unauthorized action.
+
+**Planned fix:** an output-layer validator that rejects any `kb_id` / `ticket_id`
+cited in a resolution but absent from that turn's gathered evidence, plus tighter
+grounding constraints in the `resolve` prompt.
+
+### 2. Intake misclassification (low impact)
+
+`snowflake_first_query_slow` is occasionally classified `account_login` instead of
+`cross_system`. The route and the resolution remain correct — only the category
+label is wrong. It classified correctly in the latest run, but the edge is
+intermittent and is noted as a known brittleness rather than a fixed defect.
+
+---
+
+## Known limitations / if I had more time
+
+Deliberate scope choices for this build, not oversights:
+
+- **Output-layer citation validation** — enforce in code that every cited KB/ticket
+  id exists in the turn's evidence (the planned groundedness fix above).
+- **Calibrated confidence** — the current `confidence` is an uncalibrated model
+  self-estimate, used only for ranking hypotheses and the resolve/escalate
+  threshold, not as a probability.
+- **Model tiering** — a small fast model for routing/classification and a stronger
+  model only for hard diagnosis, instead of one model everywhere.
+- **Real SSO** — production identity would come from SSO; the UI's identity
+  switcher is a mock stand-in.
+- **Observability** — structured tracing/metrics export for each tool call and
+  decision (the state already carries the trace; it just isn't shipped anywhere).
+- **Richer KB retrieval** — embeddings/semantic search instead of keyword scoring.

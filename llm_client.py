@@ -18,12 +18,11 @@ LangGraph — ``bind_tools`` and ``with_structured_output`` let the LLM speak th
 same tool objects the graph already defines, with no hand-written JSON-schema
 glue.
 
-Determinism note: the eval harness wants reproducible runs (conceptually
-"temperature=0"). Claude Opus 4.x does not accept sampling parameters
-(``temperature``/``top_p``/``top_k`` return HTTP 400), so determinism is instead
-achieved by leaving extended thinking off and constraining the output with a
-strict schema. ``TEMPERATURE`` is kept as an explicit, documented knob and is
-only forwarded for models that actually accept it — see ``_sampling_kwargs``.
+Determinism note: the eval harness wants reproducible runs, so we set
+``temperature=0`` (exposed as the ``TEMPERATURE`` knob) and constrain output with
+a strict Pydantic schema. ``temperature`` lives in this one place; if a future
+model rejects sampling parameters, handle it here rather than scattering
+model-specific logic across the codebase.
 """
 
 from __future__ import annotations
@@ -39,30 +38,11 @@ from pydantic import BaseModel
 # --------------------------------------------------------------------------- #
 # The single place to swap the model / provider.
 # --------------------------------------------------------------------------- #
-MODEL = "claude-opus-4-8"
-TEMPERATURE = 0          # deterministic intent; applied only where supported
+MODEL = "claude-sonnet-4-6"
+TEMPERATURE = 0          # deterministic intent
 MAX_TOKENS = 1024        # intake/diagnose turns are short
 
-# Models that still accept sampling params. Opus 4.7+ and Fable 5 reject them,
-# so we must NOT send `temperature` to those — doing so returns a 400.
-_MODELS_ACCEPTING_TEMPERATURE: tuple[str, ...] = (
-    "claude-opus-4-6",
-    "claude-opus-4-5",
-    "claude-opus-4-1",
-    "claude-opus-4-0",
-    "claude-sonnet-4-6",
-    "claude-sonnet-4-5",
-    "claude-haiku-4-5",
-)
-
 T = TypeVar("T", bound=BaseModel)
-
-
-def _sampling_kwargs(model: str) -> dict[str, Any]:
-    """Forward `temperature` only to models that accept sampling parameters."""
-    if model in _MODELS_ACCEPTING_TEMPERATURE:
-        return {"temperature": TEMPERATURE}
-    return {}
 
 
 class LLMClient:
@@ -77,12 +57,12 @@ class LLMClient:
     ) -> None:
         self.model = model
         self._llm: BaseChatModel = ChatAnthropic(
-            model=model,
-            max_tokens=max_tokens,
-            max_retries=max_retries,
-            timeout=timeout,
-            **_sampling_kwargs(model),
-        )
+                    model=model,
+                    max_tokens=max_tokens,
+                    max_retries=max_retries,
+                    timeout=timeout,
+                    temperature=TEMPERATURE,
+                )
 
     # ----- (a) chat with tool-calling ------------------------------------- #
     def chat_with_tools(

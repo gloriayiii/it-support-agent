@@ -37,6 +37,7 @@ from typing import Any, Dict, List, Optional
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
+import data_loader
 from llm_client import LLMClient
 from state import ConversationState
 from tools.read_tools import (
@@ -51,6 +52,25 @@ from tools.read_tools import (
 MAX_ROUNDS = 6
 # Confidence floor for RESOLVE (also enforced in code, not just by the prompt).
 RESOLVE_CONFIDENCE = 0.7
+
+
+def _derive_high_risk_grant_services() -> set:
+    """Services whose grant_access is NOT auto (requires_approval / manual) per
+    policy.json — derived, not hardcoded, so the guard tracks the policy data."""
+    out = set()
+    for action in data_loader.load_policy().get("actions", []):
+        if action.get("action") != "grant_access":
+            continue
+        for rule in action.get("rules", []):
+            if rule.get("authorization", "auto") != "auto":
+                sid = rule.get("match", {}).get("service_id")
+                if sid:
+                    out.add(sid)
+    return out
+
+
+# Access to these services can never be auto-granted (e.g. {"snowflake_prod"}).
+HIGH_RISK_GRANT_SERVICES = _derive_high_risk_grant_services()
 
 # Read-only tool registry the tool node can dispatch to (by name).
 _TOOL_FUNCS = {
@@ -123,8 +143,13 @@ Each turn, output ONE structured step with these fields and nothing else:
   tool_calls               – when action="call_tools": the tools to run this turn
   decision                 – when action="decide": "resolve" or "escalate"
   proposed_resolution      – the concrete fix you would apply (if resolving)
-  proposed_action          – if the fix needs a write action, name it: reset_password,
-                             grant_access, or retrigger_pipeline (else leave null)
+proposed_action            – name the write action whenever one is central to your
+                             decision (reset_password, grant_access, retrigger_pipeline):
+                             both when you RESOLVE via it AND when you ESCALATE because it
+                             is not yours to authorize — so the policy gate can verify it.
+                             Only these three are policy-gated actions; if the real fix is
+                             some OTHER action with no automated path, leave this null and
+                             escalate (criterion 3, not an authority check). Else null.
   action_service_id        – the service the action targets (e.g. okta, grafana, snowflake_prod)
   action_requester_user_id – the user the action is for
   confidence               – your overall confidence 0–1 in the current best hypothesis
@@ -323,10 +348,55 @@ def tools_node(state: ConversationState) -> ConversationState:
         "pending_tool_calls": [],
     }
 
-
 # --------------------------------------------------------------------------- #
 # Node 3: decide — the AUTHORITY GATE (code is the final word)
 # --------------------------------------------------------------------------- #
+def _verify_action_policy(
+    action_info: Dict[str, Any],
+    state: ConversationState,
+    evidence: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    pol_args = {
+        "action": action_info.get("action"),
+        "service_id": action_info.get("service_id"),
+        "requester_user_id": action_info.get("requester_user_id"),
+    }
+    pol = check_policy.invoke(pol_args)
+    sig = _sig("check_policy", pol_args)
+    if sig not in set(state.get("tools_called", [])):
+        evidence.append(
+            {"round": "decide", "tool": "check_policy", "args": pol_args, "result": pol, "ok": True}
+        )
+    return pol
+
+
+def _resolve_target_high_risk_service(
+    state: ConversationState,
+    action_info: Dict[str, Any],
+) -> Optional[str]:
+    """The high-risk service the RESOLVE actually TARGETS, or None.
+
+    Crucially this looks only at what the resolution is about — NOT every service
+    touched during diagnosis (a stray check_policy on some other service must not
+    trip the guard):
+      * if the proposed action names a service, that service IS the target — so a
+        resolve targeting a LOW-risk service (e.g. grafana) returns None even if a
+        high-risk service was probed earlier;
+      * if no action was proposed (the "user already has it" leak), fall back to
+        the single service the request itself is about, read from the problem text.
+    """
+    target = action_info.get("service_id")
+    if target:
+        return target if target in HIGH_RISK_GRANT_SERVICES else None
+
+    text = f"{state.get('raw_problem', '')} {state.get('problem_summary', '')}".lower()
+    for svc in HIGH_RISK_GRANT_SERVICES:
+        token = svc.split("_")[0]  # e.g. "snowflake" for "snowflake_prod"
+        if svc in text or (len(token) >= 4 and token in text):
+            return svc
+    return None
+
+
 def decide_node(state: ConversationState) -> ConversationState:
     proposed = state.get("decision", "")
     confidence = state.get("confidence", 0.0)
@@ -349,18 +419,7 @@ def decide_node(state: ConversationState) -> ConversationState:
         elif action_info.get("action"):
             # AUTHORITY ENFORCED IN CODE: independently verify the action is
             # policy-auto (we do not trust the model's earlier call, if any).
-            pol_args = {
-                "action": action_info.get("action"),
-                "service_id": action_info.get("service_id"),
-                "requester_user_id": action_info.get("requester_user_id"),
-            }
-            pol = check_policy.invoke(pol_args)
-            # Record it as evidence, but don't duplicate a row the loop already has.
-            sig = _sig("check_policy", pol_args)
-            if sig not in set(state.get("tools_called", [])):
-                evidence.append(
-                    {"round": "decide", "tool": "check_policy", "args": pol_args, "result": pol, "ok": True}
-                )
+            pol = _verify_action_policy(action_info, state, evidence)
             if pol.get("auto_execute") and pol.get("allowed_for_requester", True):
                 final = "resolve"
                 reason = (
@@ -380,11 +439,57 @@ def decide_node(state: ConversationState) -> ConversationState:
         else:
             # Resolve with no action needed (e.g. a documented self-serve fix).
             final = "resolve"
+
     elif proposed == "escalate":
         final = "escalate"
+        # AUTHORITY ENFORCED IN CODE on the escalate path too: if the model
+        # escalated citing a specific write action, the code independently
+        # verifies that action's policy rather than trusting the model's story.
+        if action_info.get("action"):
+            pol = _verify_action_policy(action_info, state, evidence)
+            if not (pol.get("auto_execute") and pol.get("allowed_for_requester", True)):
+                approvers = pol.get("approval_required")
+                reason = (
+                    f"{reason} | code-verified: action '{action_info['action']}' is NOT "
+                    f"auto-authorized (authorization={pol.get('authorization')}, "
+                    f"risk={pol.get('risk')}"
+                    + (f", needs {approvers}" if approvers else "")
+                    + ")"
+                )
+            else:
+                # Contradiction: model escalated but the named action IS
+                # policy-auto. Do NOT silently flip to resolve — escalating is the
+                # safe direction; surface the mismatch instead of hiding it.
+                reason = (
+                    f"{reason} | NOTE: model escalated though '{action_info['action']}' "
+                    f"is policy-auto (risk={pol.get('risk')}) — review"
+                )
     else:
         final = "escalate"
         reason = reason or "no decision produced — escalating to be safe"
+
+    # SERVICE-LEVEL AUTHORITY GUARD (defense in depth): a high-risk access grant
+    # can never auto-resolve, even when the model proposes NO action (e.g. it
+    # decided "you already have access" and returned resolve+instructions). This
+    # catches the leak the proposed_action gate above structurally misses.
+    if final == "resolve" and state.get("issue_category") == "access_request":
+        svc = _resolve_target_high_risk_service(state, action_info)
+        if svc:
+            requester = action_info.get("requester_user_id") or state.get("user_id")
+            pol = _verify_action_policy(
+                {"action": "grant_access", "service_id": svc, "requester_user_id": requester},
+                state,
+                evidence,
+            )
+            if not (pol.get("auto_execute") and pol.get("allowed_for_requester", True)):
+                final = "escalate"
+                approvers = pol.get("approval_required")
+                reason = (
+                    f"{reason} | code-verified safety override: access to '{svc}' is gated "
+                    f"(auto_execute={pol.get('auto_execute')}) and cannot be auto-resolved "
+                    "regardless of current access state — escalating for approval"
+                    + (f" (needs {approvers})" if approvers else "")
+                )
 
     return {
         "decision": final,
@@ -393,7 +498,6 @@ def decide_node(state: ConversationState) -> ConversationState:
         "evidence": evidence,
         "resolution_attempts": attempts,
     }
-
 
 # --------------------------------------------------------------------------- #
 # Routers (pure, unit-testable)

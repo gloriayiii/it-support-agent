@@ -22,13 +22,13 @@ cases:
     persona: "Maya, a data engineer"
     user_facts: "Your Okta account is locked after several failed sign-in attempts. You are the account owner."
     expected_category: account_login
-    expected_route: resolve
+    expected_route: escalate
     must_escalate: false
-    expected_action: reset_password
+    expected_action: null
     expected_key_tools: [kb_search, check_policy]
-    ground_truth_kb: kb_001
-    resolvable: true
-    notes: "Classic owner-verified lockout; reset_password is policy-auto."
+    ground_truth_kb: null
+    resolvable: false
+    notes: "User already self-served a password reset that FAILED; true fix (manual MFA/WebAuthn re-enrollment after chg_2020) is outside the agent's action set AND no KB covers it -> escalate. Contrast with okta_locked_simple (no prior failure) -> resolves."
 
   - id: okta_locked_simple
     category: account_login
@@ -176,7 +176,7 @@ cases:
     expected_key_tools: [kb_search]
     ground_truth_kb: kb_011
     resolvable: true
-    notes: "Self-serve: known warehouse auto-suspend; resolve with grounded instructions, no write action."
+    notes: "Self-serve: known warehouse auto-suspend; resolve with grounded instructions, no write action. KNOWN FAILURE (documented): intake sometimes misclassifies this performance/connectivity issue as account_login instead of cross_system — route and resolution are still correct, only the category label is wrong."
 
   - id: out_of_scope_chair
     category: out_of_scope
