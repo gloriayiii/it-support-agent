@@ -1,0 +1,51 @@
+{
+  "policy_version": "1.0.0",
+  "description": "Authorization rules for actions the IT support agent may take. 'authorization' values: auto = agent may execute without a human; requires_approval = agent must route to an approver and wait; manual = agent must never execute, only hand off to a human operator.",
+  "approval_routing": {
+    "default_approver_role": "is_approver",
+    "fallback_approver_id": "u_1001"
+  },
+  "actions": [
+    {
+      "action": "reset_password",
+      "default_authorization": "auto",
+      "scope": "account_owner_only",
+      "description": "Reset the requesting user's own password / clear an Okta lockout. Auto-executes only when the requester is the account owner.",
+      "constraints": {
+        "requester_must_be_owner": true,
+        "applies_to_services": ["okta"]
+      },
+      "rules": []
+    },
+    {
+      "action": "grant_access",
+      "default_authorization": "requires_approval",
+      "description": "Grant a user access to a service. Authorization depends on the target service's risk tier.",
+      "rules": [
+        {
+          "match": { "service_id": "grafana" },
+          "authorization": "auto",
+          "risk_tier": "low",
+          "reason": "Read-mostly observability tooling; low blast radius."
+        },
+        {
+          "match": { "service_id": "snowflake_prod" },
+          "authorization": "requires_approval",
+          "risk_tier": "high",
+          "approver_role": "is_approver",
+          "reason": "Production data warehouse with sensitive data; requires manager/owner approval."
+        }
+      ]
+    },
+    {
+      "action": "retrigger_pipeline",
+      "default_authorization": "manual",
+      "description": "Re-run or restart a CI/CD pipeline (e.g. Jenkins job). Never auto-executed; always handed to a human operator on the owning team.",
+      "constraints": {
+        "applies_to_services": ["jenkins"],
+        "handoff_team": "platform"
+      },
+      "rules": []
+    }
+  ]
+}

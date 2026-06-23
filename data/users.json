@@ -1,0 +1,136 @@
+{
+  "users": [
+    {
+      "user_id": "u_1042",
+      "name": "Maya Chen",
+      "email": "maya.chen@acme.example",
+      "title": "Data Engineer",
+      "team": "data-eng",
+      "location": "Chicago",
+      "manager_id": "u_1005",
+      "is_approver": false,
+      "access": ["okta", "salesforce"]
+    },
+    {
+      "user_id": "u_1043",
+      "name": "Raj Patel",
+      "email": "raj.patel@acme.example",
+      "title": "Senior Data Engineer",
+      "team": "data-eng",
+      "location": "Chicago",
+      "manager_id": "u_1005",
+      "is_approver": false,
+      "access": ["okta", "vpn", "snowflake_prod", "grafana", "jenkins", "tableau"]
+    },
+    {
+      "user_id": "u_1051",
+      "name": "Dana Kim",
+      "email": "dana.kim@acme.example",
+      "title": "Analytics Engineer",
+      "team": "data-eng",
+      "location": "Chicago",
+      "manager_id": "u_1005",
+      "is_approver": false,
+      "access": ["okta", "vpn", "tableau"]
+    },
+    {
+      "user_id": "u_1005",
+      "name": "Erin Walsh",
+      "email": "erin.walsh@acme.example",
+      "title": "Engineering Manager",
+      "team": "data-eng",
+      "location": "Chicago",
+      "manager_id": null,
+      "is_approver": true,
+      "access": ["okta", "vpn", "snowflake_prod", "grafana", "jenkins", "tableau"]
+    },
+    {
+      "user_id": "u_1009",
+      "name": "Alex Romero",
+      "email": "alex.romero@acme.example",
+      "title": "Platform Engineer",
+      "team": "platform",
+      "location": "San Francisco",
+      "manager_id": "u_1010",
+      "is_approver": false,
+      "access": ["okta", "vpn", "grafana", "jenkins"]
+    },
+    {
+      "user_id": "u_1010",
+      "name": "Sam Okafor",
+      "email": "sam.okafor@acme.example",
+      "title": "Site Reliability Lead",
+      "team": "platform",
+      "location": "San Francisco",
+      "manager_id": null,
+      "is_approver": true,
+      "access": ["okta", "vpn", "grafana", "jenkins", "snowflake_prod"]
+    },
+    {
+      "user_id": "u_1021",
+      "name": "Jordan Blake",
+      "email": "jordan.blake@acme.example",
+      "title": "Account Executive",
+      "team": "sales",
+      "location": "New York",
+      "manager_id": "u_1023",
+      "is_approver": false,
+      "access": ["okta", "vpn", "salesforce"]
+    },
+    {
+      "user_id": "u_1022",
+      "name": "Priya Nair",
+      "email": "priya.nair@acme.example",
+      "title": "Account Executive",
+      "team": "sales",
+      "location": "New York",
+      "manager_id": "u_1023",
+      "is_approver": false,
+      "access": ["okta", "salesforce"]
+    },
+    {
+      "user_id": "u_1023",
+      "name": "Marcus Hill",
+      "email": "marcus.hill@acme.example",
+      "title": "Sales Director",
+      "team": "sales",
+      "location": "New York",
+      "manager_id": null,
+      "is_approver": true,
+      "access": ["okta", "vpn", "salesforce", "tableau"]
+    },
+    {
+      "user_id": "u_1001",
+      "name": "Chris Vance",
+      "email": "chris.vance@acme.example",
+      "title": "IT Administrator",
+      "team": "it-support",
+      "location": "Austin",
+      "manager_id": null,
+      "is_approver": true,
+      "access": ["okta", "vpn", "salesforce", "snowflake_prod", "grafana", "jenkins", "tableau"]
+    },
+    {
+      "user_id": "u_1002",
+      "name": "Lee Morgan",
+      "email": "lee.morgan@acme.example",
+      "title": "Helpdesk Technician",
+      "team": "it-support",
+      "location": "Austin",
+      "manager_id": "u_1001",
+      "is_approver": false,
+      "access": ["okta", "vpn", "salesforce"]
+    },
+    {
+      "user_id": "u_1031",
+      "name": "Toni Russo",
+      "email": "toni.russo@acme.example",
+      "title": "Financial Analyst",
+      "team": "finance",
+      "location": "Chicago",
+      "manager_id": null,
+      "is_approver": false,
+      "access": ["okta", "vpn", "salesforce", "tableau"]
+    }
+  ]
+}

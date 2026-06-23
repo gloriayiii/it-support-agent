@@ -1,0 +1,104 @@
+{
+  "services": [
+    {
+      "service_id": "okta",
+      "display_name": "Okta SSO",
+      "category": "identity",
+      "status": "operational",
+      "owner_team": "it-support",
+      "depends_on": [],
+      "last_checked": "2026-06-16T08:00:00-05:00",
+      "known_issues": []
+    },
+    {
+      "service_id": "vpn",
+      "display_name": "Corporate VPN (GlobalConnect)",
+      "category": "networking",
+      "status": "operational",
+      "owner_team": "platform",
+      "depends_on": ["okta"],
+      "last_checked": "2026-06-16T08:00:00-05:00",
+      "known_issues": [
+        {
+          "issue_id": "iss_vpn_01",
+          "summary": "Occasional reconnect prompts for users on residential ISPs after 8h sessions.",
+          "severity": "low",
+          "workaround": "Reconnect; sessions are capped at 8 hours by policy."
+        }
+      ]
+    },
+    {
+      "service_id": "salesforce",
+      "display_name": "Salesforce CRM",
+      "category": "business-app",
+      "status": "operational",
+      "owner_team": "it-support",
+      "depends_on": ["okta"],
+      "last_checked": "2026-06-16T08:00:00-05:00",
+      "known_issues": []
+    },
+    {
+      "service_id": "snowflake_prod",
+      "display_name": "Snowflake (Production)",
+      "category": "data-warehouse",
+      "status": "operational",
+      "owner_team": "data-eng",
+      "depends_on": ["okta"],
+      "last_checked": "2026-06-16T08:00:00-05:00",
+      "known_issues": [
+        {
+          "issue_id": "iss_snow_01",
+          "summary": "ANALYTICS_WH auto-suspends after 5 min idle; first query of the day can be slow to resume.",
+          "severity": "low",
+          "workaround": "Re-run the query; warehouse resumes automatically."
+        }
+      ]
+    },
+    {
+      "service_id": "grafana",
+      "display_name": "Grafana Monitoring",
+      "category": "observability",
+      "status": "operational",
+      "owner_team": "platform",
+      "depends_on": ["okta"],
+      "last_checked": "2026-06-16T08:00:00-05:00",
+      "known_issues": []
+    },
+    {
+      "service_id": "jenkins",
+      "display_name": "Jenkins CI/CD",
+      "category": "ci-cd",
+      "status": "degraded",
+      "owner_team": "platform",
+      "depends_on": ["okta"],
+      "last_checked": "2026-06-16T08:00:00-05:00",
+      "known_issues": [
+        {
+          "issue_id": "iss_jenkins_01",
+          "summary": "Build agents intermittently fail outbound connections to data-warehouse endpoints since the 2026-06-12 maintenance window. Data-eng nightly pipelines are affected.",
+          "severity": "high",
+          "related_change": "chg_2031",
+          "workaround": "None confirmed. Under investigation by platform team."
+        }
+      ]
+    },
+    {
+      "service_id": "tableau",
+      "display_name": "Tableau Server",
+      "category": "bi-reporting",
+      "status": "degraded",
+      "owner_team": "data-eng",
+      "depends_on": ["okta", "snowflake_prod", "jenkins"],
+      "last_checked": "2026-06-16T08:00:00-05:00",
+      "known_issues": [
+        {
+          "issue_id": "iss_tableau_01",
+          "summary": "Several scheduled extracts are stale because their upstream Jenkins pipeline has not completed successfully since 2026-06-12. Dashboards show old data.",
+          "severity": "medium",
+          "related_change": "chg_2031",
+          "workaround": "Use live connections where available; extract freshness blocked on Jenkins recovery."
+        }
+      ]
+    }
+  ]
+}
